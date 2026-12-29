@@ -7,10 +7,12 @@
  * Usage: `$ npm run version`
  *
  * This script will automatically add a new entry to the versions.json file for
- * the current version of your theme.
+ * the current version of your theme, and sync the version in manifest.json and
+ * package-lock.json with package.json.
  */
 
-import { readFileSync, writeFileSync } from "fs";
+import { execSync } from "child_process";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 
 const targetVersion = process.env.npm_package_version;
 
@@ -24,3 +26,17 @@ writeFileSync("manifest.json", JSON.stringify(manifest, null, "\t"));
 let versions = JSON.parse(readFileSync("versions.json", "utf8"));
 versions[targetVersion] = minAppVersion;
 writeFileSync("versions.json", JSON.stringify(versions, null, "\t"));
+
+// sync and stage package-lock.json, if present (other package managers don't
+// record the theme's version in their lockfiles)
+if (existsSync("package-lock.json")) {
+	const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+	lock.version = targetVersion;
+	if (lock.packages?.[""]) lock.packages[""].version = targetVersion;
+	writeFileSync("package-lock.json", JSON.stringify(lock, null, 4) + "\n");
+
+	// skip staging if the lockfile isn't tracked, as git add fails on ignored files
+	if (execSync("git ls-files package-lock.json").length > 0) {
+		execSync("git add package-lock.json", { stdio: "inherit" });
+	}
+}
